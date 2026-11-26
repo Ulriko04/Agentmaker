@@ -1,0 +1,47 @@
+# Mal for å kjøre en agent med runneren i GitHub Actions.
+# Kopier til .github/workflows/<agentnavn>.yml og bytt AGENTNAVN, tidsplan og hemmeligheter.
+name: agent AGENTNAVN
+
+on:
+  schedule:
+    - cron: "0 6 * * 1-5"      # samme som trigger i config.yaml (UTC)
+  workflow_dispatch:            # kjør manuelt fra GitHub ved behov
+
+concurrency:
+  group: agent-AGENTNAVN
+  cancel-in-progress: false     # aldri to kjøringer av samme agent samtidig
+
+permissions:
+  contents: write               # for å lagre logger og forslag tilbake i repoet
+
+jobs:
+  kjor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install claude-agent-sdk pyyaml
+
+      - name: Test risikosperren
+        run: python runtime/test_risiko.py
+
+      - name: Kjør agenten
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GMAIL_MCP_URL: ${{ secrets.GMAIL_MCP_URL }}
+          GMAIL_MCP_TOKEN: ${{ secrets.GMAIL_MCP_TOKEN }}
+        run: python runtime/runner.py AGENTNAVN
+
+      - name: Lagre logger og forslag
+        if: always()
+        run: |
+          git config user.name "agent-runner"
+          git config user.email "agent-runner@users.noreply.github.com"
+          git add logger forslag agenter/AGENTNAVN/logg.md || true
+          git diff --cached --quiet || git commit -m "AGENTNAVN: kjøring $(date -u +%F)"
+          git push
